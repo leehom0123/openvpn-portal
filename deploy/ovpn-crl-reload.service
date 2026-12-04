@@ -1,0 +1,7 @@
+[Unit]
+Description=Reload OpenVPN (CRL update from openvpn-portal)
+
+[Service]
+Type=oneshot
+# 按实际实例名调整；openvpn 以 systemd 模板实例运行时用 reload 而非 restart
+ExecStart=/bin/systemctl reload openvpn-server@server

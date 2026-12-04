@@ -1,0 +1,45 @@
+# 生产部署示例：portal 容器与 PostgreSQL 同 compose 网络。
+# 若数据库已在别处（如独立 PG 实例），删掉 db 服务、DB_URL 指过去即可。
+# 与现网 OpenVPN 数据平面共享的文件（CA、CCD、CRL、状态文件）用 bind mount 挂进容器，
+# 容器需与 openvpn 同主机；参考 README“对接 OpenVPN”一节。
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: portal
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: CHANGE_ME
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal -d portal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  portal:
+    image: ghcr.io/leehom0123/openvpn-portal:latest
+    restart: unless-stopped
+    network_mode: host          # 与 openvpn 共享网络命名空间时最简（LISTEN=127.0.0.1:8080）
+    env_file: ./portal.env
+    environment:
+      # 让「跟随服务器时区」与日志时间与宿主一致
+      TZ: Asia/Shanghai
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      # CA 证书与私钥（签发 + CRL 校验）
+      - /etc/openvpn/pki/ca.crt:/etc/openvpn/pki/ca.crt:ro
+      - /etc/openvpn/pki/private/ca.key:/etc/openvpn/pki/private/ca.key:ro
+      # CCD 与 CRL 输出（openvpn 侧同路径读取）
+      - /etc/openvpn/ccd:/etc/openvpn/ccd
+      - /etc/openvpn/portal:/etc/openvpn/portal
+      # openvpn 状态目录（在线会话）；管理接口 reload 走宿主机 systemd path 单元
+      - /run/openvpn-server:/run/openvpn-server:ro
+      - /run/openvpn-portal-reload:/run/openvpn-portal-reload
+
+volumes:
+  pgdata:

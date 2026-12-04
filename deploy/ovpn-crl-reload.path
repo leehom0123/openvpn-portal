@@ -1,0 +1,18 @@
+# CRL 变更后按需 reload OpenVPN（PathModified 监视门户写的 crl-verify 文件）。
+# 安装（与 openvpn-server@<instance> 同名实例）：
+#   install -m644 ovpn-crl-reload.path   /etc/systemd/system/
+#   install -m644 ovpn-crl-reload.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl start ovpn-crl-reload.path
+# OpenVPN 2.6 社区版没有 crl-verify 自动重读选项，SIGHUP 是唯一可靠途径；
+# SIGHUP 是 hard restart，存量客户端凭 auth-gen-token 数秒内自动重连，会话不断。
+
+[Unit]
+Description=Reload OpenVPN when portal rewrites its CRL
+
+[Path]
+# 与 portal.env 的 PKI_CRL 保持一致
+PathModified=/etc/openvpn/portal/crl.pem
+Unit=ovpn-crl-reload.service
+
+[Install]
+WantedBy=multi-user.target
