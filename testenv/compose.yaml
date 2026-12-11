@@ -1,0 +1,110 @@
+name: ovpn-portal-testenv
+
+services:
+  pg:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: portal
+      POSTGRES_PASSWORD: portalpw
+      POSTGRES_DB: portal
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:15434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U portal"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  pg-casdoor:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: casdoor
+      POSTGRES_PASSWORD: casdoorpw
+      POSTGRES_DB: casdoor
+    volumes:
+      - pgcasdoor:/var/lib/postgresql/data
+
+  portal:
+    image: alpine:3.21
+    network_mode: host
+    depends_on:
+      pg:
+        condition: service_healthy
+    volumes:
+      - ./bin/ovpn-portal:/usr/local/bin/ovpn-portal:ro
+      - ./pki:/pki
+      - ./status:/status
+      - ./scripts/dns-hook.sh:/bootstrap/dns-hook.sh:ro
+    env_file: portal.env
+    environment:
+      # 随 .env 的 HOST_IP 派生（compose 插值），其余静态项在 portal.env
+      PUBLIC_URL: http://${HOST_IP:-127.0.0.1}:18870
+      OIDC_ISSUER: http://${HOST_IP:-127.0.0.1}:18892
+      OVPN_REMOTE_HOST: ${HOST_IP:-127.0.0.1}
+      DOMAIN_SUFFIX: vpn.test.local
+    command: ["/usr/local/bin/ovpn-portal"]
+    restart: unless-stopped
+
+  casdoor:
+    image: casbin/casdoor:v4.33.0
+    volumes:
+      - ./casdoor/app.conf:/conf/app.conf:ro
+    ports:
+      - "${HOST_IP:-127.0.0.1}:18892:8000"
+    restart: unless-stopped
+
+  auth-oauth2:
+    image: ghcr.io/jkroepke/openvpn-auth-oauth2:latest
+    network_mode: host
+    environment:
+      OPENVPN_AUTH_OAUTH2_CONFIG_FILE: /etc/openvpn-auth-oauth2/config.yaml
+    volumes:
+      - ./auth-oauth2/config.yaml:/etc/openvpn-auth-oauth2/config.yaml:ro
+    depends_on:
+      - casdoor
+      - openvpn
+    restart: unless-stopped
+
+  # e2e 专用：OIDC 协议级链路（连 mock-mgmt.py 的 18082），随脚本按需起停
+  auth-oauth2-oidc:
+    image: ghcr.io/jkroepke/openvpn-auth-oauth2:latest
+    network_mode: host
+    environment:
+      OPENVPN_AUTH_OAUTH2_CONFIG_FILE: /etc/openvpn-auth-oauth2/config-oidc.yaml
+    volumes:
+      - ./auth-oauth2/config-oidc.yaml:/etc/openvpn-auth-oauth2/config-oidc.yaml:ro
+    depends_on:
+      - casdoor
+    restart: "no"
+
+  # e2e 专用：真实拨号链路走 bypass（config-bypass.yaml 由 run-e2e.sh 渲染）
+  auth-oauth2-bypass:
+    image: ghcr.io/jkroepke/openvpn-auth-oauth2:latest
+    network_mode: host
+    environment:
+      OPENVPN_AUTH_OAUTH2_CONFIG_FILE: /etc/openvpn-auth-oauth2/config-bypass.yaml
+    volumes:
+      - ./auth-oauth2/config-bypass.yaml:/etc/openvpn-auth-oauth2/config-bypass.yaml:ro
+    depends_on:
+      - openvpn
+    restart: "no"
+
+  openvpn:
+    build: ./openvpn
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    volumes:
+      - ./pki:/pki
+      - ./status:/status
+    ports:
+      - "${HOST_IP:-127.0.0.1}:11945:11945/udp"
+      - "127.0.0.1:18081:8081"
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
+  pgcasdoor: {}

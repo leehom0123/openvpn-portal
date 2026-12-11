@@ -1,0 +1,17 @@
+# 构建产物与依赖
+node_modules/
+frontend/dist/
+backend/web/dist/*
+!backend/web/dist/.gitkeep
+backend/bin/
+testenv/bin/
+testenv/pki/
+testenv/status/
+*.new
+*.log
+dist-repo/
+auth-oauth2/config.yaml
+auth-oauth2/config-oidc.yaml
+auth-oauth2/config-bypass.yaml
+casdoor/app.conf
+.env
